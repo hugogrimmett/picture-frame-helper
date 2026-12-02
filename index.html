@@ -945,7 +945,8 @@ function rangeLimits(kind) {
   const s = state, b = Math.min(s.img.w, s.img.h), big = Math.max(s.img.w, s.img.h);
   switch (kind) {
     case 'border': return [0, Math.max(big * .8, s.mat.top, s.mat.bottom)];
-    case 'overlap': return [Math.min(-b * .25, s.overlap), Math.max(b * .1, s.overlap)];
+    // 0 to 10 mm; widened only when the value is already outside it, such as the negative gap a float uses
+    case 'overlap': return [Math.min(0, s.overlap), Math.max(10, s.overlap)];
     case 'reveal': return [0, Math.max(25, s.mat.reveal)];
     case 'fw': return [5, Math.max(100, s.frame.width)];
     case 'depth': return [5, Math.max(100, s.frame.depth)];
@@ -1040,17 +1041,24 @@ function buildUI() {
 }
 
 // ---------- Render ----------
+let draggingRange = null;
+document.addEventListener('pointerdown', e => { if (e.target.matches('input[type=range]')) draggingRange = e.target; });
+document.addEventListener('pointerup', () => { if (draggingRange) { draggingRange = null; render(); } });
+
 function syncFields() {
   const act = document.activeElement;
   $$('[data-k]').forEach(el => {
     const k = el.dataset.k, v = getK(k);
     if (el.type === 'checkbox') { el.checked = !!v; return; }
     if (el.type === 'radio') { el.checked = el.value === String(v); return; }
+    // Leave a slider alone while it is dragged, otherwise its scale shifts under the pointer
+    if (el === draggingRange) return;
     if (el.type === 'range') {
       const [lo, hi] = rangeLimits(el.dataset.range);
-      el.min = toUnit(lo); el.max = toUnit(hi); el.step = state.unit === 'in' ? 1 / 16 : 0.5;
+      el.min = toUnit(lo); el.max = toUnit(hi);
+      el.step = state.unit === 'in' ? (el.dataset.range === 'overlap' ? 1 / 32 : 1 / 16) : 0.5;
     }
-    if (el === act) return;
+    if (el === act && el.type !== 'range') return;
     if (el.type === 'color') {
       const hex = typeof v === 'string' ? v : '#ffffff';
       el.value = hex;
