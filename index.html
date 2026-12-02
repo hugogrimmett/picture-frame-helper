@@ -254,6 +254,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   border-radius: 0 0 10px 10px;
 }
 .pop-more:hover { background: var(--field); }
+.roomcap {
+  position: absolute; left: 12px; top: 10px; right: 12px; margin: 0; z-index: 1;
+  font-size: 12.5px; color: var(--cap); pointer-events: none;
+}
 @media (max-width: 820px) {
   .pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 55vh; border-radius: 12px 12px 0 0; }
 }
@@ -376,6 +380,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     <div class="seg" role="radiogroup" aria-label="Units">
       <label><input type="radio" name="unit" value="mm" data-k="unit"><span>mm</span></label>
       <label><input type="radio" name="unit" value="in" data-k="unit"><span>inches</span></label>
+    </div>
+    <div class="seg" role="radiogroup" aria-label="View">
+      <label><input type="radio" name="view" value="close" data-k="display.view"><span>Close-up</span></label>
+      <label><input type="radio" name="view" value="room" data-k="display.view"><span>In a room</span></label>
     </div>
     <span class="spacer"></span>
     <button class="btn" id="resetBtn" type="button">Reset</button>
@@ -588,7 +596,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     </details>
 
     <details id="sec-wall">
-      <summary>Wall and display</summary>
+      <summary>Wall and room</summary>
       <div class="body">
         <div class="field">
           <span class="lab">Wall colour</span>
@@ -596,6 +604,19 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
         </div>
         <label class="check"><input type="checkbox" data-k="display.dims"><span>Show outside dimensions</span></label>
         <label class="check"><input type="checkbox" data-k="display.glass"><span>Show glass reflection</span></label>
+        <div class="field">
+          <span class="lab">Furniture in the room view</span>
+          <div class="chips"><button type="button" class="chip" data-set="room.furniture" data-v="sofa">Sofa</button><button type="button" class="chip" data-set="room.furniture" data-v="sideboard">Sideboard</button><button type="button" class="chip" data-set="room.furniture" data-v="none">Nothing</button></div>
+        </div>
+        <div class="field">
+          <span class="lab">Height of the frame's centre</span>
+          <label class="num" style="max-width:140px"><span class="sr">Centre height</span><input type="number" inputmode="decimal" min="0" data-k="room.centre" data-len><span class="u"></span></label>
+          <p class="hint">Galleries hang at about 1450 mm (57 in) from the floor. The frame is raised if it would sit too close to the furniture.</p>
+        </div>
+        <div class="field">
+          <span class="lab">Height of the person</span>
+          <label class="num" style="max-width:140px"><span class="sr">Person height</span><input type="number" inputmode="decimal" min="300" data-k="room.person" data-len><span class="u"></span></label>
+        </div>
       </div>
     </details>
   </aside>
@@ -718,7 +739,8 @@ function defaultState(unit) {
            bevel: true, double: false, inner: '#161616', reveal: 6, backing: null },
     frame: { on: true, profile: 'flat', finish: 'black', colour: '#2F4A6B', grain: true, width: 20, depth: 25 },
     lip: unit === 'in' ? IN / 4 : 5,
-    display: { wall: '#D9D9D4', dims: true, glass: true },
+    display: { wall: '#D9D9D4', dims: true, glass: true, view: 'close' },
+    room: { furniture: 'sofa', centre: unit === 'in' ? 57 * IN : 1450, person: unit === 'in' ? 69 * IN : 1750 },
     photo: { covers: 'image' },
     preset: 'classic',
   };
@@ -883,7 +905,7 @@ function dimensions(s, g, pad) {
 function renderSVG(s, o = {}) {
   const p = o.prefix || 'm', g = geom(s);
   const W = g.outer.w, H = g.outer.h, big = Math.max(W, H);
-  const pad = big * (o.dims ? .14 : .07);
+  const pad = o.place ? 0 : big * (o.dims ? .14 : .07);
   const defs = [], out = [];
   const depth = s.frame.on ? s.frame.depth : 4;
 
@@ -927,9 +949,119 @@ function renderSVG(s, o = {}) {
 
   const vb = `${n2(-pad)} ${n2(-pad)} ${n2(W + 2 * pad)} ${n2(H + 2 * pad)}`;
   const size = o.px ? ` width="${o.px}" height="${Math.round(o.px * (H + 2 * pad) / (W + 2 * pad))}"`
-    : o.size ? ` width="${o.size[0]}" height="${o.size[1]}"` : '';
+    : o.size ? ` width="${o.size[0]}" height="${o.size[1]}"`
+    : o.place ? ` x="${n2(o.place.x)}" y="${n2(o.place.y)}" width="${n2(W)}" height="${n2(H)}" overflow="visible"` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"${size} preserveAspectRatio="xMidYMid meet"><defs>${defs.join('')}</defs>${out.join('')}</svg>`;
 }
+
+// ---------- Room view (all in mm, x = 0 under the frame's centre, y = 0 at the floor, up is negative) ----------
+const FURNITURE = {
+  sofa: { w: 2100, h: 850, svg: () => {
+    const c = '#6F7C86', W = 2100, x = -W / 2;
+    return `<ellipse cx="0" cy="8" rx="${W / 2 + 60}" ry="30" fill="rgba(0,0,0,.22)"/>` +
+      [x + 90, -x - 130].map(lx => `<rect x="${lx}" y="-120" width="40" height="120" fill="#3B3430"/>`).join('') +
+      `<rect x="${x + 110}" y="-850" width="${W - 220}" height="440" rx="70" fill="${shade(c, .88)}"/>` +
+      `<rect x="${x + 110}" y="-850" width="${W - 220}" height="440" rx="70" fill="url(#rsofa)"/>` +
+      `<rect x="${x}" y="-470" width="${W}" height="350" rx="45" fill="${c}"/>` +
+      `<line x1="0" y1="-465" x2="0" y2="-330" stroke="rgba(0,0,0,.18)" stroke-width="6"/>` +
+      `<line x1="${x + 200}" y1="-330" x2="${-x - 200}" y2="-330" stroke="rgba(0,0,0,.12)" stroke-width="5"/>` +
+      `<rect x="${x}" y="-660" width="200" height="540" rx="70" fill="${shade(c, 1.06)}"/>` +
+      `<rect x="${-x - 200}" y="-660" width="200" height="540" rx="70" fill="${shade(c, .94)}"/>` +
+      `<rect x="${x + 230}" y="-760" width="400" height="330" rx="70" fill="#C9A13B" transform="rotate(-8 ${x + 430} -595)"/>` +
+      `<rect x="${-x - 640}" y="-740" width="380" height="310" rx="70" fill="#E3DCCB" transform="rotate(7 ${-x - 450} -585)"/>`;
+  } },
+  sideboard: { w: 1600, h: 780, svg: () => {
+    const c = '#6B4A35', W = 1600, x = -W / 2;
+    return `<ellipse cx="0" cy="8" rx="${W / 2 + 40}" ry="24" fill="rgba(0,0,0,.2)"/>` +
+      [x + 60, -x - 100].map(lx => `<polygon points="${lx},-180 ${lx + 40},-180 ${lx + 30},0 ${lx + 12},0" fill="#2E211A"/>`).join('') +
+      `<rect x="${x}" y="-780" width="${W}" height="610" rx="8" fill="${c}"/>` +
+      `<rect x="${x}" y="-780" width="${W}" height="30" rx="8" fill="${shade(c, 1.2)}"/>` +
+      [1, 2, 3].map(i => `<line x1="${x + i * W / 4}" y1="-740" x2="${x + i * W / 4}" y2="-200" stroke="rgba(0,0,0,.3)" stroke-width="5"/>`).join('') +
+      [0, 1, 2, 3].map(i => `<rect x="${x + i * W / 4 + W / 8 - 40}" y="-520" width="80" height="12" rx="6" fill="#C9B48A"/>`).join('') +
+      // Books and a vase on top
+      `<rect x="-640" y="-850" width="300" height="35" fill="#2B4A6B"/><rect x="-620" y="-885" width="260" height="35" fill="#B9A27A"/><rect x="-650" y="-915" width="290" height="30" fill="#7A3B33"/>` +
+      `<path d="M430 -780 C370 -800 380 -900 440 -960 L440 -1010 L500 -1010 L500 -960 C560 -900 570 -800 510 -780 Z" fill="#D9D2C3"/>` +
+      `<path d="M470 -1010 C460 -1150 400 -1250 360 -1300 M470 -1010 C480 -1160 540 -1240 590 -1280 M470 -1010 L470 -1330" stroke="#5E6B4A" stroke-width="8" fill="none"/>`;
+  } },
+  none: { w: 0, h: 0, svg: () => '' },
+};
+
+// A plain standing figure, 1750 mm tall before scaling, feet at y = 0
+const PERSON_PATH = 'M0 -1750C62 -1750 100 -1705 100 -1640C100 -1585 75 -1548 48 -1535L45 -1500C120 -1490 190 -1475 210 -1440' +
+  'C235 -1400 240 -1300 245 -1180L255 -920C258 -880 250 -850 230 -845C205 -845 200 -880 200 -920L185 -1350L165 -1080' +
+  'C175 -1000 180 -960 175 -930L150 -500L135 -60C160 -40 175 -15 165 0L40 0L50 -60L25 -880L0 -900' +
+  'L-25 -880L-50 -60L-40 0L-165 0C-175 -15 -160 -40 -135 -60L-150 -500L-175 -930C-180 -960 -175 -1000 -165 -1080' +
+  'L-185 -1350L-200 -920C-200 -880 -205 -845 -230 -845C-250 -850 -258 -880 -255 -920L-245 -1180C-240 -1300 -235 -1400 -210 -1440' +
+  'C-190 -1475 -120 -1490 -45 -1500L-48 -1535C-75 -1548 -100 -1585 -100 -1640C-100 -1705 -62 -1750 0 -1750Z';
+const personSVG = (h, col) => `<path d="${PERSON_PATH}" fill="${col}" transform="scale(${n2(h / 1750)})"/>`;
+
+function roomLayout(s) {
+  const g = geom(s), W = g.outer.w, H = g.outer.h, f = FURNITURE[s.room.furniture] || FURNITURE.none;
+  const needed = f.h ? f.h + 200 + H / 2 : H / 2 + 150;
+  const centre = Math.max(s.room.centre, needed);
+  const reach = Math.max(f.w / 2, W / 2);
+  const personX = reach + 600, lampX = -(reach + 480);
+  const half = Math.max(2000, personX + 450, f.w ? -lampX + 400 : 0, W / 2 + 600);
+  const ceil = Math.max(2500, centre + H / 2 + 350, s.room.person + 350);
+  return { g, W, H, f, centre, raised: centre > s.room.centre + .5, personX, lampX, half, ceil, floor: Math.max(320, ceil * .13) };
+}
+
+function renderRoom(s, o = {}) {
+  const p = o.prefix || 'r', L = roomLayout(s), wall = s.display.wall;
+  const { W, H, half, ceil, floor } = L;
+  const dark = lum(wall) < .35;
+  // Wall and floor reach well past the viewBox so a wide or tall stage never shows an edge
+  const big = half * 6;
+  const out = [];
+  out.push(`<defs>
+    <radialGradient id="${p}light" gradientUnits="userSpaceOnUse" cx="0" cy="${n2(-L.centre)}" r="${n2(half * 1.3)}"><stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset="1" stop-color="#000" stop-opacity=".08"/></radialGradient>
+    <linearGradient id="${p}floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9C7550"/><stop offset=".35" stop-color="#B08760"/><stop offset="1" stop-color="#C29A70"/></linearGradient>
+    <linearGradient id="rsofa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
+  </defs>`);
+  out.push(`<rect x="${-big}" y="${-ceil * 4}" width="${big * 2}" height="${ceil * 4}" fill="${wall}"/>`);
+  out.push(`<rect x="${-big}" y="${-ceil * 4}" width="${big * 2}" height="${ceil * 4}" fill="url(#${p}light)" pointer-events="none"/>`);
+  out.push(`<g data-part="room"><rect x="${-big}" y="0" width="${big * 2}" height="${floor * 8}" fill="url(#${p}floor)"/>` +
+    [.1, .25, .45, .72, 1.05].map(f => `<line x1="${-big}" y1="${n2(f * floor)}" x2="${big}" y2="${n2(f * floor)}" stroke="rgba(60,35,15,.18)" stroke-width="4"/>`).join('') +
+    `<rect x="${-big}" y="-110" width="${big * 2}" height="110" fill="${shade(wall, dark ? .8 : 1.12)}"/>` +
+    `<line x1="${-big}" y1="-110" x2="${big}" y2="-110" stroke="rgba(0,0,0,.12)" stroke-width="4"/>` +
+    `<rect x="${-big}" y="0" width="${big * 2}" height="14" fill="rgba(0,0,0,.12)"/></g>`);
+
+  // Furniture, a floor lamp to its left, and a person to the right
+  out.push(`<g data-part="room">${L.f.svg()}</g>`);
+  if (L.f.w) out.push(`<g data-part="room" transform="translate(${n2(L.lampX)} 0)">
+      <ellipse cx="0" cy="6" rx="190" ry="20" fill="rgba(0,0,0,.2)"/><ellipse cx="0" cy="-10" rx="150" ry="22" fill="#2A2A2A"/>
+      <rect x="-12" y="-1520" width="24" height="1510" fill="#2A2A2A"/>
+      <polygon points="-150,-1500 150,-1500 110,-1800 -110,-1800" fill="#EDE4CF"/>
+      <polygon points="-150,-1500 150,-1500 110,-1800 -110,-1800" fill="url(#rsofa)"/></g>`);
+  out.push(`<g data-part="room" transform="translate(${n2(L.personX)} 0)">${personSVG(s.room.person, dark ? '#A9B0B6' : '#4A5056')}</g>`);
+
+  // The frame itself, drawn by the close-up renderer and placed to scale
+  out.push(renderSVG(s, { prefix: p + 'f', glass: o.glass, place: { x: -W / 2, y: -(L.centre + H / 2) } }));
+
+  if (o.caption) {
+    const fs = half * .035;
+    out.push(`<text x="${n2(-half + fs)}" y="${n2(floor - fs)}" font-family="'Hanken Grotesk', system-ui, sans-serif" font-size="${n2(fs)}" fill="#fff" opacity=".9">${roomCaptionText(L)}</text>`);
+  }
+  const vbW = half * 2, vbH = ceil + floor;
+  const size = o.px ? ` width="${o.px}" height="${Math.round(o.px * vbH / vbW)}"` : o.size ? ` width="${o.size[0]}" height="${o.size[1]}"` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n2(-half)} ${n2(-ceil)} ${n2(vbW)} ${n2(vbH)}"${size} preserveAspectRatio="xMidYMax meet">${out.join('')}</svg>`;
+}
+
+function fmtHeight(mm) {
+  if (state.unit === 'mm') return `${(mm / 1000).toFixed(2)} m`;
+  const i = Math.round(mm / IN);
+  return `${Math.floor(i / 12)} ft ${i % 12} in`;
+}
+function roomCaptionText(L) {
+  return `Drawn to scale. The person is ${fmtHeight(state.room.person)} tall and the frame's centre is ${fmtHeight(L.centre)} from the floor` +
+    (L.raised ? `, raised to clear the ${state.room.furniture === 'none' ? 'floor' : state.room.furniture}.` : '.');
+}
+function roomCaption() {
+  if (state.display.view !== 'room') return '';
+  const col = lum(state.display.wall) < .45 ? 'rgba(255,255,255,.8)' : 'rgba(0,0,0,.62)';
+  return `<p class="roomcap" style="--cap:${col}">${roomCaptionText(roomLayout(state))}</p>`;
+}
+const viewSVG = o => state.display.view === 'room' ? renderRoom(state, o) : renderSVG(state, o);
 
 // ---------- Field binding ----------
 function getK(k) {
@@ -1166,7 +1298,7 @@ function render() {
   $('#stage').style.setProperty('--wall', s.display.wall);
   document.documentElement.style.setProperty('--wall', s.display.wall);
   if (g.win.w > 0 && g.win.h > 0) {
-    $('#stage').innerHTML = renderSVG(s, { prefix: 'm', dims: s.display.dims, glass: s.display.glass });
+    $('#stage').innerHTML = viewSVG({ prefix: 'm', dims: s.display.dims, glass: s.display.glass }) + roomCaption();
     $$('[data-preset]').forEach((el, i) => {
       const t = structuredClone(s);
       applyPreset(t, el.dataset.preset);
@@ -1236,7 +1368,7 @@ function startPick(k) {
   stopPick();
   closePop();
   const r = stage.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-  const svg = renderSVG(state, { prefix: 'p', dims: state.display.dims, glass: false, bg: true, size: [r.width, r.height] });
+  const svg = viewSVG({ prefix: 'p', dims: state.display.dims, glass: false, bg: true, size: [r.width, r.height] });
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   const im = new Image();
   const session = picking = { k, ctx: null, dpr };
@@ -1312,6 +1444,7 @@ const popCheck = (k, label) => `<label class="check"><input type="checkbox" data
 const POPS = {
   wall: { title: 'Wall', section: 'sec-wall', html: () =>
     popField('Wall colour', `<div class="swatches">${swatchesHTML('display.wall')}</div>`) +
+    popField('View', `<div class="chips"><button type="button" class="chip" data-set="display.view" data-v="close">Close-up</button><button type="button" class="chip" data-set="display.view" data-v="room">In a room</button></div>`) +
     popCheck('display.dims', 'Show outside dimensions') },
   frame: { title: 'Frame', section: 'sec-frame', html: () =>
     popField('Finish', `<div class="swatches">${finishesHTML()}</div>`) +
@@ -1331,6 +1464,10 @@ const POPS = {
   paper: { title: 'Paper', section: 'sec-art', html: () =>
     popField('Paper colour', `<div class="swatches">${swatchesHTML('paper.colour')}</div>`) +
     popField('Paper size', `<div class="pair">${popNum('paper.w', 'Paper width')}<span class="x">×</span>${popNum('paper.h', 'Paper height')}</div>`) },
+  room: { title: 'Room', section: 'sec-wall', html: () =>
+    popField('Furniture', `<div class="chips"><button type="button" class="chip" data-set="room.furniture" data-v="sofa">Sofa</button><button type="button" class="chip" data-set="room.furniture" data-v="sideboard">Sideboard</button><button type="button" class="chip" data-set="room.furniture" data-v="none">Nothing</button></div>`) +
+    popField("Height of the frame's centre", popNum('room.centre', 'Centre height')) +
+    popField('Height of the person', popNum('room.person', 'Person height')) },
   art: { title: 'Artwork', section: 'sec-art', html: () =>
     popField('Image size', `<div class="pair">${popNum('img.w', 'Image width')}<span class="x">×</span>${popNum('img.h', 'Image height')}</div>`) +
     popField('Overlap onto the image', popNum('overlap', 'Overlap')) +
@@ -1385,7 +1522,7 @@ $('#linkBtn').addEventListener('click', async () => {
   }
 });
 $('#saveBtn').addEventListener('click', () => {
-  const svg = renderSVG(state, { prefix: 'x', dims: state.display.dims, glass: state.display.glass, bg: true, px: 2000 });
+  const svg = viewSVG({ prefix: 'x', dims: state.display.dims, glass: state.display.glass, bg: true, px: 2000, caption: true });
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   const im = new Image();
   im.onload = () => {
