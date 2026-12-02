@@ -328,6 +328,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .preset .thumb svg { width: 100%; height: 100%; display: block; }
 .preset .pname { display: block; font-size: 13.5px; font-weight: 600; padding: 6px 2px 0; }
 .preset[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.preset .why { display: block; font-size: 12px; line-height: 1.35; color: var(--muted); padding: 3px 2px 0; }
+.chipc { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; border: 1px solid rgba(0,0,0,.2); }
+.palette { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
+.palette span { min-width: 6px; }
 
 .photo-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .note {
@@ -462,6 +466,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     <details open>
       <summary>Starting points</summary>
       <div class="body">
+        <div id="suggest" style="display:grid;gap:14px"></div>
         <div class="presets" id="presets"></div>
         <p class="hint">Each one is scaled to your artwork. Pick one, then fine-tune below.</p>
       </div>
@@ -723,8 +728,157 @@ const PRESETS = {
   } },
 };
 function applyPreset(s, name) {
-  PRESETS[name].apply(s, Math.min(s.img.w, s.img.h));
+  const def = PRESETS[name] || suggestions.find(x => x.key === name);
+  if (!def) return;
+  def.apply(s, Math.min(s.img.w, s.img.h));
   s.preset = name;
+}
+
+// ---------- Suggestions drawn from the photo's colours ----------
+// The rules follow common framing advice: neutral off-white mats first, tuned to the art's own lightest tone;
+// colour goes in a thin accent mat picked from a minor colour rather than the dominant one; gold for warm
+// palettes, silver for cool; black and white for monochrome; no mat much brighter or darker than the art.
+let suggestions = [], palette = null;
+
+function rgbToHsl([r, g, b]) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const sat = d / (1 - Math.abs(2 * l - 1));
+  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, sat, l];
+}
+function hslToHex(h, sat, l) {
+  const k = n => (n + h / 30) % 12, a = sat * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const hueGap = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+
+// k-means on a small copy of the photo; returns colours with their share of the image, largest first
+function extractPalette(img, k = 6) {
+  const N = 72, c = document.createElement('canvas');
+  const sc = N / Math.max(img.naturalWidth, img.naturalHeight);
+  c.width = Math.max(1, Math.round(img.naturalWidth * sc)); c.height = Math.max(1, Math.round(img.naturalHeight * sc));
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  const d = ctx.getImageData(0, 0, c.width, c.height).data, px = [];
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) px.push([d[i], d[i + 1], d[i + 2]]);
+  const byL = [...px].sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+  let cents = Array.from({ length: k }, (_, i) => [...byL[Math.floor((i + .5) / k * byL.length)]]);
+  let assign = new Array(px.length).fill(0);
+  for (let it = 0; it < 12; it++) {
+    const sums = cents.map(() => [0, 0, 0, 0]);
+    px.forEach((p, i) => {
+      let best = 0, bd = Infinity;
+      cents.forEach((cc, j) => { const dd = (p[0] - cc[0]) ** 2 * .3 + (p[1] - cc[1]) ** 2 * .59 + (p[2] - cc[2]) ** 2 * .11; if (dd < bd) { bd = dd; best = j; } });
+      assign[i] = best; const sm = sums[best]; sm[0] += p[0]; sm[1] += p[1]; sm[2] += p[2]; sm[3]++;
+    });
+    cents = cents.map((cc, j) => sums[j][3] ? sums[j].slice(0, 3).map(v => v / sums[j][3]) : cc);
+  }
+  const counts = cents.map(() => 0); assign.forEach(a => counts[a]++);
+  return cents.map((cc, j) => {
+    const rgbv = cc.map(Math.round), [h, sat, l] = rgbToHsl(rgbv);
+    return { hex: '#' + rgbv.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase(), h, s: sat, l, w: counts[j] / px.length };
+  }).filter(x => x.w > .01).sort((a, b) => b.w - a.w);
+}
+
+function buildSuggestions(pal) {
+  // Main colour: the hue family covering most of the image, so three shades of orange outweigh one brown
+  const chromatic = pal.filter(c => c.s > .15 && c.l > .1 && c.l < .92);
+  const family = c => chromatic.filter(o => hueGap(o.h, c.h) < 30).reduce((t, o) => t + o.w, 0);
+  const dom = chromatic.length ? chromatic.reduce((a, b) => family(b) > family(a) || (family(b) === family(a) && b.w > a.w) ? b : a) : pal[0];
+  const chip = hex => `<i class="chipc" style="background:${hex}"></i>`;
+  const lightest = pal.reduce((a, b) => b.l > a.l ? b : a), darkest = pal.reduce((a, b) => b.l < a.l ? b : a);
+  const avgL = pal.reduce((t, c) => t + c.l * c.w, 0), avgS = pal.reduce((t, c) => t + c.s * c.w, 0);
+  const warmth = pal.reduce((t, c) => t + c.w * c.s * Math.cos((c.h - 40) * Math.PI / 180), 0);
+  const mono = avgS < .1, warm = warmth > .02, cool = warmth < -.02, lowKey = avgL < .32;
+  // Accent: a noticeable, fairly saturated minor colour that is not the dominant hue
+  const accent = pal.slice(1).filter(c => c.l > .12 && c.l < .88 && c.s > .2 && hueGap(c.h, dom.h) > 25)
+    .sort((a, b) => b.s * (.3 + b.w) - a.s * (.3 + a.w))[0];
+  // Off-white tuned towards the art's lightest tone, never pure white
+  const offWhite = lightest.l > .6 ? hslToHex(lightest.h, clamp(lightest.s * .45, .04, .22), .935)
+    : warm ? '#F3F0E6' : '#F6F7F5';
+  const darkFrame = darkest.l < .3 ? hslToHex(darkest.h, clamp(darkest.s, 0, .35), clamp(darkest.l, .08, .18)) : null;
+  const metal = warm ? 'gold' : cool ? 'silver' : null;
+  const base = (s, b, mat, frame) => {
+    setBorders(s, 'weighted', .3 * b, .35 * b); s.overlap = sn(s, 3);
+    Object.assign(s.mat, { on: true, core: 'white', bevel: true, double: false, backing: null, ...mat });
+    Object.assign(s.frame, { on: true, profile: 'flat', width: sn(s, 20), depth: sn(s, 25), ...frame });
+  };
+  const frameFrom = (fallback) => darkFrame ? { finish: 'custom', colour: darkFrame } : { finish: fallback };
+  const out = [];
+
+  out.push({ key: 'sg-neutral', label: 'Off-white, dark frame',
+    why: `An off-white mat tinted to your image's lightest tone, so it never looks brighter than the art${darkFrame ? ', with a frame matching its darkest colour' : ''}.`,
+    apply: (s, b) => base(s, b, { colour: offWhite }, frameFrom('black')) });
+
+  if (mono) {
+    out.push({ key: 'sg-mono', label: 'Black and white',
+      why: 'For monochrome images framers often use a white mat over a thin black inner mat, in a black frame.',
+      apply: (s, b) => base(s, b, { colour: '#FBFBF9', double: true, inner: '#161616', reveal: sn(s, 6) }, { finish: 'black', width: sn(s, 15) }) });
+  } else if (accent) {
+    const inner = hslToHex(accent.h, clamp(accent.s, .25, .75), clamp(accent.l, .25, .6));
+    out.push({ key: 'sg-accent', label: 'Accent reveal',
+      why: `A thin inner mat ${chip(inner)} in a minor colour from your image. Framers put bold colour in a narrow reveal, not a wide mat.`,
+      apply: (s, b) => base(s, b, { colour: offWhite, double: true, inner, reveal: sn(s, 6) }, metal ? { finish: metal, width: sn(s, 18) } : frameFrom('black')) });
+  }
+
+  if (lowKey) {
+    out.push({ key: 'sg-low', label: 'Dark and quiet',
+      why: 'Your image is mostly dark, so a charcoal mat avoids a bright border that would overpower it.',
+      apply: (s, b) => base(s, b, { colour: hslToHex(darkest.h, clamp(darkest.s, 0, .12), .22), core: 'black' }, { finish: metal || 'black' }) });
+  } else if (warm) {
+    out.push({ key: 'sg-warm', label: 'Warm gold',
+      why: 'Your palette leans warm (reds, oranges, yellows), which gold frames and antique whites tend to suit.',
+      apply: (s, b) => base(s, b, { colour: '#EFE7D6' }, { finish: 'gold', profile: 'stepped', width: sn(s, 30) }) });
+  } else if (cool) {
+    out.push({ key: 'sg-cool', label: 'Cool silver',
+      why: 'Your palette is cool (blues and greens), which silver frames and crisp whites tend to suit.',
+      apply: (s, b) => base(s, b, { colour: '#F6F7F5' }, { finish: 'silver', width: sn(s, 18) }) });
+  } else {
+    out.push({ key: 'sg-wood', label: 'Natural oak',
+      why: 'Your palette is fairly neutral, so a natural wood frame adds warmth without competing.',
+      apply: (s, b) => base(s, b, { colour: offWhite }, { finish: 'oak', profile: 'box', width: sn(s, 18), depth: sn(s, 35) }) });
+  }
+
+  if (!mono) {
+    const tint = hslToHex(dom.h, clamp(dom.s * .35, .05, .18), .88);
+    out.push({ key: 'sg-tonal', label: 'Tonal mat',
+      why: `A pale, muted tint of your image's main colour ${chip(dom.hex)}, so the mat relates to the art without matching it exactly.`,
+      apply: (s, b) => base(s, b, { colour: tint, core: 'match' }, frameFrom(warm ? 'walnut' : 'black')) });
+    const comp = hslToHex((dom.h + 180) % 360, clamp(dom.s, .25, .55), .4);
+    out.push({ key: 'sg-comp', label: 'Complementary accent',
+      why: `A thin inner mat ${chip(comp)} opposite your main colour ${chip(dom.hex)} on the colour wheel, to make it stand out.`,
+      apply: (s, b) => base(s, b, { colour: offWhite, double: true, inner: comp, reveal: sn(s, 5) }, { finish: 'black', width: sn(s, 15) }) });
+  }
+  return out;
+}
+
+function analysePhoto() {
+  if (!photo) { palette = null; suggestions = []; renderSuggestions(); return; }
+  const src = photo.src, im = new Image();
+  im.onload = () => {
+    if (!photo || photo.src !== src) return;
+    try { palette = extractPalette(im); suggestions = buildSuggestions(palette); }
+    catch { palette = null; suggestions = []; }
+    renderSuggestions(); render();
+  };
+  im.src = src;
+}
+function renderSuggestions() {
+  const box = $('#suggest');
+  if (!palette || !suggestions.length) {
+    box.innerHTML = `<p class="hint">Add a photo of your artwork to get mat and frame suggestions based on its colours.</p>`;
+    return;
+  }
+  box.innerHTML = `<div class="field"><span class="lab">From your artwork</span>
+      <div class="palette" aria-label="Colours found in your photo">${palette.map(c =>
+        `<span style="background:${c.hex};flex:${Math.max(c.w, .04)}" title="${c.hex}, ${Math.round(c.w * 100)}% of the image"></span>`).join('')}</div></div>
+    <div class="presets">${suggestions.map(x =>
+      `<button type="button" class="preset" data-preset="${x.key}"><span class="thumb"></span><span class="pname">${x.label}</span><span class="why">${x.why}</span></button>`).join('')}</div>
+    <span class="lab" style="font-size:13.5px;font-weight:600">Standard</span>`;
 }
 
 // ---------- State ----------
@@ -754,10 +908,48 @@ function merge(t, src) {
   }
   return t;
 }
+// Settings live in the URL as readable pairs, listing only what differs from the defaults,
+// e.g. #unit=mm&img.w=300&mat.colour=E9E0CB&frame.finish=oak
+function flatten(o, pre = '', out = {}) {
+  for (const k in o) {
+    const v = o[k], key = pre ? pre + '.' + k : k;
+    if (v && typeof v === 'object') flatten(v, key, out); else out[key] = v;
+  }
+  return out;
+}
+const round2 = v => typeof v === 'number' ? +v.toFixed(2) : v;
 function encodeState(s) {
-  return btoa(unescape(encodeURIComponent(JSON.stringify(s)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const def = flatten(defaultState(s.unit)), cur = flatten(s), parts = [`unit=${s.unit}`];
+  for (const k in cur) {
+    if (k === 'unit' || k === 'v' || round2(cur[k]) === round2(def[k])) continue;
+    const v = cur[k];
+    const out = v === null ? '-' : typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'number' ? round2(v)
+      : typeof v === 'string' && v[0] === '#' ? v.slice(1) : v;
+    parts.push(`${k}=${encodeURIComponent(out)}`);
+  }
+  return parts.join('&');
 }
 function decodeState(str) {
+  if (!str.includes('=')) return decodeLegacy(str);
+  const q = new URLSearchParams(str), u = q.get('unit');
+  const s = defaultState(u === 'in' || u === 'mm' ? u : undefined), def = flatten(s);
+  for (const [k, raw] of q) {
+    if (k === 'unit' || !(k in def)) continue;
+    const d = def[k];
+    let v;
+    if (raw === '-') v = null;
+    else if (typeof d === 'number') { v = parseFloat(raw); if (!isFinite(v)) continue; }
+    else if (typeof d === 'boolean') v = raw === '1' || raw === 'true';
+    else if (/^[0-9a-f]{6}$/i.test(raw)) v = '#' + raw.toUpperCase();
+    else if (d === null && isFinite(parseFloat(raw))) v = parseFloat(raw);
+    else v = raw;
+    const path = k.split('.'), last = path.pop();
+    path.reduce((o, p) => o[p], s)[last] = v;
+  }
+  return s;
+}
+// Links made before the readable format
+function decodeLegacy(str) {
   try {
     const b = str.replace(/-/g, '+').replace(/_/g, '/');
     const o = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))));
@@ -1291,7 +1483,14 @@ function renderPhotoNote() {
   $('#matchPhoto').onclick = () => { t.h = t.w / rp; render(); };
 }
 
-let hashTimer;
+let hashTimer, lastHash = location.hash.slice(1);
+// A settings link pasted into a tab that is already open
+window.addEventListener('hashchange', () => {
+  const h = location.hash.slice(1);
+  if (!h || h === lastHash) return;
+  const next = decodeState(h);
+  if (next) { state = next; lastHash = h; render(); }
+});
 function render() {
   if (picking) stopPick();
   const s = state, g = geom(s);
@@ -1317,7 +1516,7 @@ function render() {
   renderSummary(g);
   renderPhotoNote();
   clearTimeout(hashTimer);
-  hashTimer = setTimeout(() => history.replaceState(null, '', '#' + encodeState(state)), 250);
+  hashTimer = setTimeout(() => { lastHash = encodeState(state); history.replaceState(null, '', '#' + lastHash); }, 250);
 }
 
 // ---------- Photo ----------
@@ -1329,6 +1528,7 @@ function loadPhoto(file) {
     c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
     photo = { src: c.toDataURL('image/jpeg', .88), w: c.width, h: c.height };
+    analysePhoto();
     try { localStorage.setItem('frame-planner-photo', JSON.stringify(photo)); } catch {}
     URL.revokeObjectURL(url);
     render();
@@ -1339,6 +1539,7 @@ function loadPhoto(file) {
 $('#photoFile').addEventListener('change', e => { if (e.target.files[0]) loadPhoto(e.target.files[0]); e.target.value = ''; });
 function removePhoto() {
   photo = null;
+  analysePhoto();
   try { localStorage.removeItem('frame-planner-photo'); } catch {}
   closePop();
   render();
@@ -1543,6 +1744,7 @@ $('#saveBtn').addEventListener('click', () => {
 $('#resetBtn').addEventListener('click', () => { state = defaultState(state.unit); render(); toast('Back to the defaults'); });
 
 buildUI();
+analysePhoto();
 render();
 </script>
 </body>
