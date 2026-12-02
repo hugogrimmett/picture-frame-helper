@@ -225,6 +225,32 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .picker input::-webkit-color-swatch { border: 0; border-radius: 3px; opacity: 0; }
 .picker.on input { outline: 2px solid var(--accent); outline-offset: 2px; }
 .picker.on input::-webkit-color-swatch { opacity: 1; }
+.sw.dropper {
+  display: grid; place-items: center;
+  background: var(--field); border-color: var(--line); color: var(--ink);
+}
+.sw.dropper svg { width: 18px; height: 18px; }
+.sw.dropper[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+.stage.picking, .stage.picking * { cursor: crosshair; }
+.pickbar {
+  position: absolute; left: 12px; bottom: 12px; z-index: 2;
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 8px 7px 12px; font-size: 13.5px;
+  display: flex; gap: 10px; align-items: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,.18);
+}
+.pickbar .btn { padding: 3px 9px; }
+.loupe {
+  position: absolute; z-index: 2; pointer-events: none;
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 8px 4px 4px; border-radius: 999px;
+  background: var(--panel); color: var(--ink); font-size: 12px; font-weight: 600;
+  box-shadow: 0 3px 10px rgba(0,0,0,.25);
+  transform: translate(14px, -50%);
+}
+.loupe i { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip, .btn {
@@ -876,7 +902,8 @@ function renderSVG(s, o = {}) {
   if (o.dims) out.push(dimensions(s, g, pad));
 
   const vb = `${n2(-pad)} ${n2(-pad)} ${n2(W + 2 * pad)} ${n2(H + 2 * pad)}`;
-  const size = o.px ? ` width="${o.px}" height="${Math.round(o.px * (H + 2 * pad) / (W + 2 * pad))}"` : '';
+  const size = o.px ? ` width="${o.px}" height="${Math.round(o.px * (H + 2 * pad) / (W + 2 * pad))}"`
+    : o.size ? ` width="${o.size[0]}" height="${o.size[1]}"` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"${size} preserveAspectRatio="xMidYMid meet"><defs>${defs.join('')}</defs>${out.join('')}</svg>`;
 }
 
@@ -998,13 +1025,14 @@ function buildUI() {
     let html = k === 'mat.backing' ? `<button type="button" class="sw wide" data-set="mat.backing" data-v="null">Same as mat</button>` : '';
     html += list.map(([c, name]) => `<button type="button" class="sw" style="--c:${c}" data-set="${k}" data-v="${c}" title="${name}" aria-label="${name}"></button>`).join('');
     html += `<span class="picker" title="Pick any colour"><input type="color" data-k="${k}" aria-label="Pick any colour"></span>`;
+    if (k !== 'display.wall') html += dropperButton(k);
     box.innerHTML = html;
   });
   $('#finishes').innerHTML = Object.entries(FINISHES).map(([k, f]) => {
     const bg = f.kind === 'metal' ? `linear-gradient(135deg, ${shade(f.c, .6)}, ${shade(f.c, 1.35)} 45%, ${shade(f.c, .75)})`
       : f.kind === 'wood' ? `repeating-linear-gradient(100deg, ${f.c} 0 3px, ${shade(f.c, .85)} 3px 4px, ${f.c} 4px 7px)` : f.c;
     return `<button type="button" class="sw" style="--c:${bg}" data-set="frame.finish" data-v="${k}" title="${f.label}" aria-label="${f.label}"></button>`;
-  }).join('') + `<span class="picker" title="Pick any colour"><input type="color" data-k="frame.colour" aria-label="Pick any frame colour"></span>`;
+  }).join('') + `<span class="picker" title="Pick any colour"><input type="color" data-k="frame.colour" aria-label="Pick any frame colour"></span>` + dropperButton('frame.colour');
   $('#profiles').innerHTML = Object.entries(PROFILES).map(([k, p]) =>
     `<button type="button" class="prof" data-set="frame.profile" data-v="${k}"><svg viewBox="0 0 44 26" aria-hidden="true"><path d="${p.icon}"/></svg>${p.label}</button>`).join('');
   $('#presets').innerHTML = Object.entries(PRESETS).map(([k, p]) =>
@@ -1096,6 +1124,7 @@ function renderPhotoNote() {
 
 let hashTimer;
 function render() {
+  if (picking) stopPick();
   const s = state, g = geom(s);
   $('#stage').style.setProperty('--wall', s.display.wall);
   document.documentElement.style.setProperty('--wall', s.display.wall);
@@ -1152,6 +1181,87 @@ stage.addEventListener('drop', e => {
   const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/'));
   if (f) loadPhoto(f); else toast('Drop an image file, such as a JPEG or PNG.');
 });
+
+// ---------- Colour picking from the preview ----------
+const PICK_NAMES = { 'mat.colour': 'the mat', 'mat.inner': 'the inner mat', 'mat.backing': 'the backing board',
+                     'paper.colour': 'the paper', 'frame.colour': 'the frame' };
+function dropperButton(k) {
+  return `<button type="button" class="sw dropper" data-pick="${k}" aria-pressed="false" title="Pick a colour from the preview" aria-label="Pick a colour for ${PICK_NAMES[k]} from the preview">` +
+    `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13.5 6.5 4 4M4.5 19.5l1-4.5 9.2-9.2a2.3 2.3 0 0 1 3.3 3.3L8.8 18.3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>`;
+}
+
+let picking = null;
+// Draw the preview as it appears on screen into a canvas, so any point the person clicks can be read back.
+function startPick(k) {
+  stopPick();
+  const r = stage.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const svg = renderSVG(state, { prefix: 'p', dims: state.display.dims, glass: false, bg: true, size: [r.width, r.height] });
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  const im = new Image();
+  const session = picking = { k, ctx: null, dpr };
+  im.onload = () => {
+    URL.revokeObjectURL(url);
+    if (picking !== session) return;
+    const c = document.createElement('canvas');
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = state.display.wall; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(im, 0, 0, c.width, c.height);
+    try { ctx.getImageData(0, 0, 1, 1); session.ctx = ctx; }
+    catch { stopPick(); toast('This browser blocks reading colours from the preview. Use the colour swatch instead.'); }
+  };
+  im.onerror = () => { URL.revokeObjectURL(url); stopPick(); toast('The preview could not be read for colour picking.'); };
+  im.src = url;
+  stage.classList.add('picking');
+  stage.insertAdjacentHTML('beforeend',
+    `<div class="pickbar" id="pickbar"><span>Click the preview to pick a colour for ${PICK_NAMES[k]}</span><button type="button" class="btn" id="pickCancel">Cancel</button></div><div class="loupe" id="loupe" hidden><i></i><span></span></div>`);
+  $('#pickCancel').onclick = e => { e.stopPropagation(); stopPick(); };
+  $$(`[data-pick="${k}"]`).forEach(b => b.setAttribute('aria-pressed', 'true'));
+  if (window.matchMedia('(max-width: 820px)').matches) stage.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function stopPick() {
+  picking = null;
+  stage.classList.remove('picking');
+  $('#pickbar')?.remove(); $('#loupe')?.remove();
+  $$('[data-pick]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+}
+// Average a small patch so a single noisy pixel in a photo does not decide the colour.
+function sampleAt(e) {
+  if (!picking?.ctx) return null;
+  const r = stage.getBoundingClientRect(), d = picking.dpr;
+  const x = Math.round((e.clientX - r.left) * d), y = Math.round((e.clientY - r.top) * d), h = Math.max(1, Math.round(d));
+  const { data } = picking.ctx.getImageData(Math.max(0, x - h), Math.max(0, y - h), 2 * h + 1, 2 * h + 1);
+  let rs = 0, gs = 0, bs = 0, n = 0;
+  for (let i = 0; i < data.length; i += 4) { rs += data[i]; gs += data[i + 1]; bs += data[i + 2]; n++; }
+  return '#' + [rs, gs, bs].map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pick]');
+  if (!b) return;
+  if (picking?.k === b.dataset.pick) stopPick(); else startPick(b.dataset.pick);
+});
+stage.addEventListener('pointermove', e => {
+  const l = $('#loupe'), hex = picking && sampleAt(e);
+  if (!l) return;
+  l.hidden = !hex;
+  if (!hex) return;
+  const r = stage.getBoundingClientRect();
+  l.style.left = (e.clientX - r.left) + 'px'; l.style.top = (e.clientY - r.top) + 'px';
+  l.querySelector('i').style.background = hex; l.querySelector('span').textContent = hex;
+});
+stage.addEventListener('pointerleave', () => { const l = $('#loupe'); if (l) l.hidden = true; });
+stage.addEventListener('click', e => {
+  if (!picking || e.target.closest('.pickbar')) return;
+  const hex = sampleAt(e);
+  if (!hex) return;
+  const k = picking.k;
+  setK(k, hex);
+  stopPick();
+  render();
+  toast(`Colour ${hex} used for ${PICK_NAMES[k]}`);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && picking) stopPick(); });
+window.addEventListener('resize', () => { if (picking) startPick(picking.k); });
 
 // ---------- Actions ----------
 let toastTimer;
