@@ -232,7 +232,31 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .sw.dropper svg { width: 18px; height: 18px; }
 .sw.dropper[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
+.stage { cursor: pointer; }
 .stage.picking, .stage.picking * { cursor: crosshair; }
+
+.pop {
+  position: fixed; z-index: 15;
+  width: 300px; max-height: calc(100vh - 24px); overflow-y: auto;
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.22);
+}
+.pop-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 10px 4px 16px; }
+.pop-head h2 { font: 500 17px/1.2 "Bricolage Grotesque", "Hanken Grotesk", sans-serif; margin: 0; }
+.pop-x { border: 0; background: none; font-size: 22px; line-height: 1; width: 32px; height: 32px; border-radius: 6px; cursor: pointer; color: var(--muted); }
+.pop-x:hover { background: var(--field); color: var(--ink); }
+.pop-body { padding: 6px 16px 14px; display: grid; gap: 14px; }
+.pop-more {
+  display: block; width: 100%; text-align: left;
+  border: 0; border-top: 1px solid var(--line); background: none;
+  padding: 10px 16px; font-size: 13.5px; color: var(--accent); cursor: pointer;
+  border-radius: 0 0 10px 10px;
+}
+.pop-more:hover { background: var(--field); }
+@media (max-width: 820px) {
+  .pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 55vh; border-radius: 12px 12px 0 0; }
+}
 .pickbar {
   position: absolute; left: 12px; bottom: 12px; z-index: 2;
   background: var(--panel); color: var(--ink);
@@ -369,7 +393,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
       <p>Enter the size of your artwork and pick a starting point. Everything else has a sensible default you can change.</p>
     </div>
 
-    <details open>
+    <details open id="sec-art">
       <summary>Artwork</summary>
       <div class="body">
         <div class="field">
@@ -435,7 +459,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
       </div>
     </details>
 
-    <details open>
+    <details open id="sec-mat">
       <summary>Mat</summary>
       <div class="body">
         <label class="check"><input type="checkbox" data-k="mat.on"><span>Use a mat</span></label>
@@ -521,7 +545,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
       </div>
     </details>
 
-    <details open>
+    <details open id="sec-frame">
       <summary>Frame</summary>
       <div class="body">
         <label class="check"><input type="checkbox" data-k="frame.on"><span>Use a frame</span></label>
@@ -563,7 +587,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
       </div>
     </details>
 
-    <details>
+    <details id="sec-wall">
       <summary>Wall and display</summary>
       <div class="body">
         <div class="field">
@@ -779,7 +803,7 @@ const pts = a => a.map(([x, y]) => `${n2(x)},${n2(y)}`).join(' ');
 
 // ---------- Rendering ----------
 function placeholderArt(r, p) {
-  return `<svg x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
+  return `<svg data-part="art" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
     <defs><linearGradient id="${p}sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#BCD0CC"/><stop offset=".72" stop-color="#EFD8A4"/></linearGradient></defs>
     <rect width="100" height="100" fill="url(#${p}sky)"/>
     <circle cx="64" cy="43" r="10" fill="#E2A541"/>
@@ -790,10 +814,10 @@ function placeholderArt(r, p) {
 }
 
 // A mat (or inner mat) face with its window, plus the bevelled cut edge.
-function matLayer(area, hole, colour, coreMode, bevel, p, id) {
+function matLayer(area, hole, colour, coreMode, bevel, p, part) {
   const bw = bevel ? 1.6 : 0;
   const o = { x: hole.x - bw, y: hole.y - bw, w: hole.w + 2 * bw, h: hole.h + 2 * bw };
-  let out = `<path fill-rule="evenodd" fill="${colour}" filter="url(#${p}ms)" d="M${n2(area.x)} ${n2(area.y)}h${n2(area.w)}v${n2(area.h)}h${n2(-area.w)}Z M${n2(o.x)} ${n2(o.y)}v${n2(o.h)}h${n2(o.w)}v${n2(-o.h)}Z"/>`;
+  let out = `<g data-part="${part}"><path fill-rule="evenodd" fill="${colour}" filter="url(#${p}ms)" d="M${n2(area.x)} ${n2(area.y)}h${n2(area.w)}v${n2(area.h)}h${n2(-area.w)}Z M${n2(o.x)} ${n2(o.y)}v${n2(o.h)}h${n2(o.w)}v${n2(-o.h)}Z"/>`;
   if (bevel) {
     const core = coreOf(coreMode, colour), i = hole;
     const sides = [
@@ -804,7 +828,7 @@ function matLayer(area, hole, colour, coreMode, bevel, p, id) {
     ];
     out += sides.map(([q, m]) => `<polygon points="${pts(q)}" fill="${shade(core, m)}"/>`).join('');
   }
-  return out;
+  return out + '</g>';
 }
 
 function frameLayer(s, g, p, defs) {
@@ -846,14 +870,14 @@ function dimensions(s, g, pad) {
   const W = g.outer.w, H = g.outer.h, big = Math.max(W, H);
   const fs = big * .03, col = lum(s.display.wall) > .5 ? '#2B2F33' : '#E8EAEA', sw = fs * .07, tk = fs * .45;
   const y = -pad * .42, x = W + pad * .42;
-  return `<g stroke="${col}" stroke-width="${n2(sw)}" fill="none" opacity=".85">
+  return `<g pointer-events="none"><g stroke="${col}" stroke-width="${n2(sw)}" fill="none" opacity=".85">
       <line x1="0" y1="${n2(y)}" x2="${n2(W)}" y2="${n2(y)}"/><line x1="0" y1="${n2(y - tk)}" x2="0" y2="${n2(y + tk)}"/><line x1="${n2(W)}" y1="${n2(y - tk)}" x2="${n2(W)}" y2="${n2(y + tk)}"/>
       <line x1="${n2(x)}" y1="0" x2="${n2(x)}" y2="${n2(H)}"/><line x1="${n2(x - tk)}" y1="0" x2="${n2(x + tk)}" y2="0"/><line x1="${n2(x - tk)}" y1="${n2(H)}" x2="${n2(x + tk)}" y2="${n2(H)}"/>
     </g>
     <g fill="${col}" font-family="'Hanken Grotesk', system-ui, sans-serif" font-size="${n2(fs)}" font-weight="600" text-anchor="middle">
       <text x="${n2(W / 2)}" y="${n2(y - fs * .55)}">${fmtLen(W)} ${s.unit}</text>
       <text transform="translate(${n2(x + fs * .6)} ${n2(H / 2)}) rotate(90)">${fmtLen(H)} ${s.unit}</text>
-    </g>`;
+    </g></g>`;
 }
 
 function renderSVG(s, o = {}) {
@@ -877,28 +901,28 @@ function renderSVG(s, o = {}) {
   );
 
   if (o.bg) out.push(`<rect x="${n2(-pad)}" y="${n2(-pad)}" width="${n2(W + 2 * pad)}" height="${n2(H + 2 * pad)}" fill="${s.display.wall}"/>`);
-  if (!s.frame.on) out.push(`<rect x="${n2(g.mat.x)}" y="${n2(g.mat.y)}" width="${n2(g.mat.w)}" height="${n2(g.mat.h)}" fill="#000" filter="url(#${p}ws)"/>`);
+  if (!s.frame.on) out.push(`<rect x="${n2(g.mat.x)}" y="${n2(g.mat.y)}" width="${n2(g.mat.w)}" height="${n2(g.mat.h)}" fill="#000" filter="url(#${p}ws)" pointer-events="none"/>`);
 
   // Backing, paper and artwork, clipped to the area inside the frame
   const backing = s.mat.backing || (s.mat.on ? s.mat.colour : '#F3F1EA');
-  let art = `<rect x="${n2(g.mat.x)}" y="${n2(g.mat.y)}" width="${n2(g.mat.w)}" height="${n2(g.mat.h)}" fill="${backing}"/>`;
+  let art = `<rect x="${n2(g.mat.x)}" y="${n2(g.mat.y)}" width="${n2(g.mat.w)}" height="${n2(g.mat.h)}" fill="${backing}" data-part="backing"/>`;
   const shadowed = s.overlap < 0 ? ` filter="url(#${p}ps)"` : '';
-  if (g.paper) art += `<rect x="${n2(g.paper.x)}" y="${n2(g.paper.y)}" width="${n2(g.paper.w)}" height="${n2(g.paper.h)}" fill="${s.paper.colour}"${shadowed}/>`;
-  else if (shadowed) art += `<rect x="${n2(g.img.x)}" y="${n2(g.img.y)}" width="${n2(g.img.w)}" height="${n2(g.img.h)}" fill="#fff"${shadowed}/>`;
+  if (g.paper) art += `<rect x="${n2(g.paper.x)}" y="${n2(g.paper.y)}" width="${n2(g.paper.w)}" height="${n2(g.paper.h)}" fill="${s.paper.colour}" data-part="paper"${shadowed}/>`;
+  else if (shadowed) art += `<rect x="${n2(g.img.x)}" y="${n2(g.img.y)}" width="${n2(g.img.w)}" height="${n2(g.img.h)}" fill="#fff" data-part="art"${shadowed}/>`;
   if (photo) {
     const r = g.paper && s.photo.covers === 'paper' ? g.paper : g.img;
-    art += `<image href="${photo.src}" x="${n2(r.x)}" y="${n2(r.y)}" width="${n2(r.w)}" height="${n2(r.h)}" preserveAspectRatio="xMidYMid slice"/>`;
+    art += `<image href="${photo.src}" x="${n2(r.x)}" y="${n2(r.y)}" width="${n2(r.w)}" height="${n2(r.h)}" preserveAspectRatio="xMidYMid slice" data-part="art"/>`;
   } else {
     art += placeholderArt(g.img, p);
   }
   out.push(`<g clip-path="url(#${p}ca)">${art}</g>`);
 
   if (s.mat.on) {
-    if (s.mat.double) out.push(matLayer(g.mat, g.win, s.mat.inner, s.mat.core, s.mat.bevel, p));
-    out.push(matLayer(g.mat, g.owin, s.mat.colour, s.mat.core, s.mat.bevel, p));
+    if (s.mat.double) out.push(matLayer(g.mat, g.win, s.mat.inner, s.mat.core, s.mat.bevel, p, 'inner'));
+    out.push(matLayer(g.mat, g.owin, s.mat.colour, s.mat.core, s.mat.bevel, p, 'mat'));
   }
-  if (o.glass) out.push(`<rect x="${n2(g.mat.x)}" y="${n2(g.mat.y)}" width="${n2(g.mat.w)}" height="${n2(g.mat.h)}" fill="url(#${p}gl)"/>`);
-  if (s.frame.on) out.push(`<g filter="url(#${p}ws)">${frameLayer(s, g, p, defs)}</g>`);
+  if (o.glass) out.push(`<rect x="${n2(g.mat.x)}" y="${n2(g.mat.y)}" width="${n2(g.mat.w)}" height="${n2(g.mat.h)}" fill="url(#${p}gl)" pointer-events="none"/>`);
+  if (s.frame.on) out.push(`<g filter="url(#${p}ws)" data-part="frame">${frameLayer(s, g, p, defs)}</g>`);
   if (o.dims) out.push(dimensions(s, g, pad));
 
   const vb = `${n2(-pad)} ${n2(-pad)} ${n2(W + 2 * pad)} ${n2(H + 2 * pad)}`;
@@ -1019,23 +1043,28 @@ function fitStandard(z) {
 }
 
 // ---------- Static UI ----------
-function buildUI() {
-  $$('[data-swatches]').forEach(box => {
-    const k = box.dataset.swatches;
-    const list = k === 'display.wall' ? WALL_COLOURS : k === 'paper.colour' ? PAPER_COLOURS : MAT_COLOURS;
-    let html = k === 'mat.backing' ? `<button type="button" class="sw wide" data-set="mat.backing" data-v="null">Same as mat</button>` : '';
-    html += list.map(([c, name]) => `<button type="button" class="sw" style="--c:${c}" data-set="${k}" data-v="${c}" title="${name}" aria-label="${name}"></button>`).join('');
-    html += `<span class="picker" title="Pick any colour"><input type="color" data-k="${k}" aria-label="Pick any colour"></span>`;
-    if (k !== 'display.wall') html += dropperButton(k);
-    box.innerHTML = html;
-  });
-  $('#finishes').innerHTML = Object.entries(FINISHES).map(([k, f]) => {
+function swatchesHTML(k) {
+  const list = k === 'display.wall' ? WALL_COLOURS : k === 'paper.colour' ? PAPER_COLOURS : MAT_COLOURS;
+  let html = k === 'mat.backing' ? `<button type="button" class="sw wide" data-set="mat.backing" data-v="null">Same as mat</button>` : '';
+  html += list.map(([c, name]) => `<button type="button" class="sw" style="--c:${c}" data-set="${k}" data-v="${c}" title="${name}" aria-label="${name}"></button>`).join('');
+  html += `<span class="picker" title="Pick any colour"><input type="color" data-k="${k}" aria-label="Pick any colour"></span>`;
+  if (k !== 'display.wall') html += dropperButton(k);
+  return html;
+}
+function finishesHTML() {
+  return Object.entries(FINISHES).map(([k, f]) => {
     const bg = f.kind === 'metal' ? `linear-gradient(135deg, ${shade(f.c, .6)}, ${shade(f.c, 1.35)} 45%, ${shade(f.c, .75)})`
       : f.kind === 'wood' ? `repeating-linear-gradient(100deg, ${f.c} 0 3px, ${shade(f.c, .85)} 3px 4px, ${f.c} 4px 7px)` : f.c;
     return `<button type="button" class="sw" style="--c:${bg}" data-set="frame.finish" data-v="${k}" title="${f.label}" aria-label="${f.label}"></button>`;
   }).join('') + `<span class="picker" title="Pick any colour"><input type="color" data-k="frame.colour" aria-label="Pick any frame colour"></span>` + dropperButton('frame.colour');
-  $('#profiles').innerHTML = Object.entries(PROFILES).map(([k, p]) =>
-    `<button type="button" class="prof" data-set="frame.profile" data-v="${k}"><svg viewBox="0 0 44 26" aria-hidden="true"><path d="${p.icon}"/></svg>${p.label}</button>`).join('');
+}
+const profilesHTML = () => Object.entries(PROFILES).map(([k, p]) =>
+  `<button type="button" class="prof" data-set="frame.profile" data-v="${k}"><svg viewBox="0 0 44 26" aria-hidden="true"><path d="${p.icon}"/></svg>${p.label}</button>`).join('');
+
+function buildUI() {
+  $$('[data-swatches]').forEach(box => box.innerHTML = swatchesHTML(box.dataset.swatches));
+  $('#finishes').innerHTML = finishesHTML();
+  $('#profiles').innerHTML = profilesHTML();
   $('#presets').innerHTML = Object.entries(PRESETS).map(([k, p]) =>
     `<button type="button" class="preset" data-preset="${k}"><span class="thumb"></span><span class="pname">${p.label}</span></button>`).join('');
 }
@@ -1176,11 +1205,14 @@ function loadPhoto(file) {
   im.src = url;
 }
 $('#photoFile').addEventListener('change', e => { if (e.target.files[0]) loadPhoto(e.target.files[0]); e.target.value = ''; });
-$('#photoRemove').addEventListener('click', () => {
+function removePhoto() {
   photo = null;
   try { localStorage.removeItem('frame-planner-photo'); } catch {}
+  closePop();
   render();
-});
+}
+$('#photoRemove').addEventListener('click', removePhoto);
+document.addEventListener('click', e => { if (e.target.closest('[data-action="photo-remove"]')) removePhoto(); });
 const stage = $('#stage');
 stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drag'); });
 stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
@@ -1202,6 +1234,7 @@ let picking = null;
 // Draw the preview as it appears on screen into a canvas, so any point the person clicks can be read back.
 function startPick(k) {
   stopPick();
+  closePop();
   const r = stage.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   const svg = renderSVG(state, { prefix: 'p', dims: state.display.dims, glass: false, bg: true, size: [r.width, r.height] });
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
@@ -1259,7 +1292,8 @@ stage.addEventListener('pointermove', e => {
 });
 stage.addEventListener('pointerleave', () => { const l = $('#loupe'); if (l) l.hidden = true; });
 stage.addEventListener('click', e => {
-  if (!picking || e.target.closest('.pickbar')) return;
+  if (e.target.closest('.pickbar')) return;
+  if (!picking) return openPop(e.target.closest('[data-part]')?.dataset.part || 'wall', e.clientX, e.clientY);
   const hex = sampleAt(e);
   if (!hex) return;
   const k = picking.k;
@@ -1270,6 +1304,69 @@ stage.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && picking) stopPick(); });
 window.addEventListener('resize', () => { if (picking) startPick(picking.k); });
+
+// ---------- Pop-up editing from the preview ----------
+const popField = (label, inner) => `<div class="field"><span class="lab">${label}</span>${inner}</div>`;
+const popNum = (k, label) => `<label class="num"><span class="sr">${label}</span><input type="number" inputmode="decimal" data-k="${k}" data-len><span class="u"></span></label>`;
+const popCheck = (k, label) => `<label class="check"><input type="checkbox" data-k="${k}"><span>${label}</span></label>`;
+const POPS = {
+  wall: { title: 'Wall', section: 'sec-wall', html: () =>
+    popField('Wall colour', `<div class="swatches">${swatchesHTML('display.wall')}</div>`) +
+    popCheck('display.dims', 'Show outside dimensions') },
+  frame: { title: 'Frame', section: 'sec-frame', html: () =>
+    popField('Finish', `<div class="swatches">${finishesHTML()}</div>`) +
+    popField('Profile', `<div class="profiles">${profilesHTML()}</div>`) +
+    popField('Face width', `<div class="chips">${[['Slim', 12], ['Medium', 20], ['Wide', 35], ['Bold', 55]]
+      .map(([l, v]) => `<button type="button" class="chip" data-set="frame.width" data-v="${v}" data-snap>${l}</button>`).join('')}</div>`) },
+  mat: { title: 'Mat', section: 'sec-mat', html: () =>
+    popField('Mat colour', `<div class="swatches">${swatchesHTML('mat.colour')}</div>`) +
+    popField('Border widths', `<div class="chips">${[['Narrow', .15], ['Medium', .3], ['Wide', .5], ['Very wide', .8]]
+      .map(([l, v]) => `<button type="button" class="chip" data-action="borders" data-v="${v}">${l}</button>`).join('')}</div>`) +
+    popCheck('mat.double', 'Add a second mat underneath') },
+  inner: { title: 'Inner mat', section: 'sec-mat', html: () =>
+    popField('Inner mat colour', `<div class="swatches">${swatchesHTML('mat.inner')}</div>`) +
+    popField('Reveal', popNum('mat.reveal', 'Reveal')) },
+  backing: { title: 'Backing board', section: 'sec-mat', html: () =>
+    popField('Backing colour', `<div class="swatches">${swatchesHTML('mat.backing')}</div>`) },
+  paper: { title: 'Paper', section: 'sec-art', html: () =>
+    popField('Paper colour', `<div class="swatches">${swatchesHTML('paper.colour')}</div>`) +
+    popField('Paper size', `<div class="pair">${popNum('paper.w', 'Paper width')}<span class="x">×</span>${popNum('paper.h', 'Paper height')}</div>`) },
+  art: { title: 'Artwork', section: 'sec-art', html: () =>
+    popField('Image size', `<div class="pair">${popNum('img.w', 'Image width')}<span class="x">×</span>${popNum('img.h', 'Image height')}</div>`) +
+    popField('Overlap onto the image', popNum('overlap', 'Overlap')) +
+    `<div class="photo-row"><label class="btn" for="photoFile">${photo ? 'Change photo' : 'Choose a photo'}</label>` +
+    (photo ? `<button type="button" class="btn" data-action="photo-remove">Remove photo</button>` : '') + `</div>` },
+};
+
+function openPop(part, x, y) {
+  const def = POPS[part];
+  if (!def) return;
+  closePop();
+  const el = document.createElement('div');
+  el.className = 'pop'; el.id = 'pop';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', def.title);
+  el.innerHTML = `<div class="pop-head"><h2>${def.title}</h2><button type="button" class="pop-x" aria-label="Close">×</button></div>
+    <div class="pop-body">${def.html()}</div>
+    <button type="button" class="pop-more" data-section="${def.section}">All ${def.title.toLowerCase()} settings</button>`;
+  document.body.appendChild(el);
+  syncFields();
+  // Sit beside the click, kept inside the window; on phones CSS turns it into a bottom sheet
+  const w = el.offsetWidth, h = el.offsetHeight, m = 12;
+  el.style.left = Math.max(m, Math.min(x + m, innerWidth - w - m)) + 'px';
+  el.style.top = Math.max(m, Math.min(y + m, innerHeight - h - m)) + 'px';
+  el.querySelector('.pop-x').onclick = closePop;
+  el.querySelector('.pop-more').onclick = () => {
+    const sec = document.getElementById(def.section);
+    sec.open = true; closePop();
+    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  el.querySelector('button, input')?.focus({ preventScroll: true });
+}
+function closePop() { $('#pop')?.remove(); }
+document.addEventListener('pointerdown', e => {
+  if ($('#pop') && !e.target.closest('.pop, #stage, .toast')) closePop();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !picking) closePop(); });
 
 // ---------- Actions ----------
 let toastTimer;

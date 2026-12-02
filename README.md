@@ -10,6 +10,7 @@ Open `index.html` in a browser. There is no build step and nothing to install; t
 - Pick a starting point (Classic, Gallery, Float, Double mat, Narrow mat, No mat, Traditional, Dark mat). Each one scales to your artwork.
 - Fine-tune the mat: overlap onto the image (negative for a float gap), border widths (even, deeper bottom, or each side), colour, bevel core, double mat and reveal, backing board.
 - Fine-tune the frame: profile, finish (paints, woods, metals or any colour), face width, depth and rebate lip.
+- Click any part of the preview (wall, frame, mat, inner mat, backing, paper or artwork) for a small pop-up with its main settings, and a link to the rest.
 - Every colour row (mat, inner mat, backing, paper, frame) has an eyedropper: click it, then click anywhere on the preview, such as your artwork, to use that colour.
 - Add a photo of the artwork to see it in place (kept in the browser only, never uploaded).
 - Works in millimetres or inches; values are stored in millimetres and converted for display.
