@@ -130,6 +130,7 @@ h1 {
 }
 .intro p { margin: 0; color: var(--muted); max-width: 34em; }
 .intro .credit { font-size: 12.5px; margin-top: 8px; }
+.intro .credit a { color: inherit; }
 
 details { border-top: 1px solid var(--line); }
 details > summary {
@@ -406,7 +407,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
     <div class="intro">
       <h1>Frame planner</h1>
       <p>Enter the size of your artwork and pick a starting point. Everything else has a sensible default you can change.</p>
-      <p class="credit">Made by Hugo Grimmett, December 2026</p>
+      <p class="credit">Made by Hugo Grimmett, December 2026. Found a bug or have an idea? <a id="issueLink" href="https://github.com/hugogrimmett/picture-frame-helper/issues/new" target="_blank" rel="noopener">Open an issue on GitHub</a></p>
     </div>
 
     <details open id="sec-art">
@@ -1522,6 +1523,12 @@ function render() {
   clearTimeout(hashTimer);
   hashTimer = setTimeout(() => { lastHash = encodeState(state); history.replaceState(null, '', '#' + lastHash); }, 250);
 }
+
+// The issue link carries the current settings link so a report shows the setup
+$('#issueLink').addEventListener('click', e => {
+  const body = `Settings link: ${location.origin}${location.pathname}#${encodeState(state)}\n\nDescribe the issue:`;
+  e.currentTarget.href = 'https://github.com/hugogrimmett/picture-frame-helper/issues/new?body=' + encodeURIComponent(body);
+});
 
 // ---------- Photo ----------
 function loadPhoto(file) {
